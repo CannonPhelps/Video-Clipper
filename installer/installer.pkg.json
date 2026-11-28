@@ -1,0 +1,8 @@
+{
+  "pkg": {
+    "assets": [
+      "assets/filebrowser.exe",
+      "assets/server.exe"
+    ]
+  }
+}

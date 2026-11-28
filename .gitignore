@@ -1,0 +1,14 @@
+node_modules/
+installer/dist/
+installer/assets/*.exe
+data/
+*.log
+
+# scratch/vendored dirs not part of the app source
+fb-grep/
+fb-grep2/
+fb-grep4/
+fb-grep5/
+fb-grep6/
+fb-grep7/
+filebrowser-quantum/

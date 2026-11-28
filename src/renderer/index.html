@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>GTA Clip Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 9.5 14.5 12 9.5 14.5v-5Z" fill="currentColor"/></svg>
+        </div>
+        <div>
+          <h1>Clip Dashboard</h1>
+          <p class="subtitle">Scan long recordings, auto-label moments, cut exactly what you need.</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="searchBox" class="search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="searchInput" type="text" placeholder="Search clips & moments..." />
+        </div>
+        <button id="analyzeAllBtn" class="btn-ghost hidden">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3v3m0 12v3m9-9h-3M6 12H3m14.5-6.5-2 2M8.5 15.5l-2 2m0-11 2 2m7 7 2 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.5" stroke="currentColor" stroke-width="1.7"/></svg>
+          <span id="analyzeAllLabel">Analyze All</span>
+        </button>
+        <button id="chooseFolderBtn" class="btn-primary">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.7"/></svg>
+          Choose Folder
+        </button>
+        <button id="settingsBtn" class="btn-icon" title="Settings">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V20a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .33-1.87 1.7 1.7 0 0 0-1.55-1.04H4a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.33-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.33h.07A1.7 1.7 0 0 0 11.1 4.1V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.04 1.55 1.7 1.7 0 0 0 1.87-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.33 1.87v.07c.27.7.9 1.2 1.65 1.23H20a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.55 1.04Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="folderBar" class="hidden">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.7"/></svg>
+      <span id="folderLabel"></span>
+    </div>
+
+    <div id="view-dashboard" class="view">
+      <div id="queueBanner" class="queue-banner hidden">
+        <div class="progress-row">
+          <div class="spinner"></div>
+          <div id="queueText"></div>
+          <button id="stopQueueBtn" class="btn-ghost btn-sm stop-btn">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            Stop Queue
+          </button>
+        </div>
+        <div class="progress-track"><div id="queueFill" class="progress-fill"></div></div>
+      </div>
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.5"/></svg>
+        </div>
+        <h2>No footage folder yet</h2>
+        <p>Point the dashboard at the folder where your GTA 6 recordings live, and every clip will show up here.</p>
+        <button id="emptyChooseFolderBtn" class="btn-primary">Choose Footage Folder</button>
+      </div>
+      <div id="noClipsState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="none"><path d="M9.5 9.5 14.5 12 9.5 14.5v-5Z" fill="currentColor"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/></svg>
+        </div>
+        <h2>No video files found</h2>
+        <p>This folder doesn't have any supported video files (.mp4, .mkv, .mov, .avi, .ts, .flv, .webm).</p>
+      </div>
+      <div id="clipList"></div>
+    </div>
+
+    <div id="view-player" class="view hidden">
+      <div class="player-topbar">
+        <button id="backBtn" class="btn-ghost">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M15 6 9 12l6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Dashboard
+        </button>
+        <h2 id="playerTitle"></h2>
+      </div>
+
+      <div class="player-layout">
+        <div class="player-main">
+          <div class="video-wrap">
+            <video id="video" controls></video>
+          </div>
+          <div id="timeline"></div>
+          <div id="timelineRuler"></div>
+
+          <div id="progressBar" class="hidden">
+            <div class="progress-row">
+              <div class="spinner"></div>
+              <div id="progressText"></div>
+              <button id="stopAnalyzeBtn" class="btn-ghost btn-sm stop-btn">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                Stop
+              </button>
+            </div>
+            <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+          </div>
+
+          <button id="analyzeBtn" class="btn-primary btn-analyze">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3v3m0 12v3m9-9h-3M6 12H3m14.5-6.5-2 2M8.5 15.5l-2 2m0-11 2 2m7 7 2 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.5" stroke="currentColor" stroke-width="1.7"/></svg>
+            <span id="analyzeBtnText">Analyze Clip</span>
+          </button>
+        </div>
+
+        <div class="player-side">
+          <div class="side-header">
+            <span id="segmentCount"></span>
+          </div>
+          <div id="segmentPanel"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="settingsModal" class="modal hidden">
+      <div class="modal-content">
+        <h2>Settings</h2>
+        <label>OpenRouter API Key</label>
+        <input id="apiKeyInput" type="password" placeholder="sk-or-..." />
+        <label>Model</label>
+        <input id="modelInput" type="text" value="google/gemini-2.5-flash" />
+        <p class="hint">Get a key at openrouter.ai. Labeling costs a small fraction of a cent per segment with Gemini 2.5 Flash. Labels and descriptions are generated in both English and Portuguese.</p>
+        <hr />
+        <label>Existing Clips</label>
+        <button id="translateExistingBtn" class="btn-ghost">Add Portuguese to Existing Clips</button>
+        <p id="translateStatus" class="hint"></p>
+        <div class="modal-actions">
+          <button id="closeSettingsBtn" class="btn-ghost">Cancel</button>
+          <button id="saveSettingsBtn" class="btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toastContainer"></div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

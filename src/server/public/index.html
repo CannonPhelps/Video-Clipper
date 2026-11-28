@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Clip Search</title>
+<link rel="stylesheet" href="/search/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 9.5 14.5 12 9.5 14.5v-5Z" fill="currentColor"/></svg>
+        </span>
+        <div>
+          <h1 data-i18n="app.title">Clip Search</h1>
+          <p class="subtitle" data-i18n="app.subtitle">Scan long recordings, auto-label moments, cut exactly what you need.</p>
+        </div>
+      </div>
+      <div id="whoami">
+        <div class="lang-picker" title="Language / Idioma">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.8 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.8-3.8-9s1.3-6.5 3.8-9Z" stroke="currentColor" stroke-width="1.6"/></svg>
+          <select id="languageSelect" class="lang-select">
+            <option value="en">English</option>
+            <option value="pt">Português</option>
+          </select>
+        </div>
+        <span id="whoamiText"></span>
+        <button id="settingsBtn" class="btn-icon hidden" title="Settings">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V20a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .33-1.87 1.7 1.7 0 0 0-1.55-1.04H4a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.33-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.33h.07A1.7 1.7 0 0 0 11.1 4.1V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.04 1.55 1.7 1.7 0 0 0 1.87-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.33 1.87v.07c.27.7.9 1.2 1.65 1.23H20a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.55 1.04Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="loggedOutView" class="panel hidden">
+      <h2 data-i18n="loggedOut.title">Not logged in</h2>
+      <p data-i18n="loggedOut.body">Log in to FileBrowser first, then come back to this page.</p>
+      <a id="fbLoginLink" class="btn-primary" href="#" data-i18n="loggedOut.openFb">Open FileBrowser</a>
+    </div>
+
+    <div id="mainView" class="hidden">
+      <div class="search-row">
+        <div class="search-field">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
+            <path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <input id="searchInput" data-i18n-placeholder="search.placeholder" placeholder="Search clips &amp; moments — &quot;car chase&quot;, &quot;headshot&quot;..." />
+        </div>
+        <button id="uploadBtn" class="btn-ghost hidden" data-i18n="upload.button">Upload</button>
+        <input id="uploadInput" type="file" class="hidden" multiple accept=".mp4,.mov" />
+        <button id="analyzeAllBtn" class="btn-primary hidden" data-i18n="analyzeAll.button">Analyze All</button>
+        <button id="analyzeAllStopBtn" class="btn-ghost hidden" data-i18n="analyzeAll.stop">Stop</button>
+      </div>
+      <div id="analyzeAllStatus" class="analyze-all-status hidden">
+        <div id="analyzeAllText"></div>
+        <div id="analyzeAllBarTrack" class="progress-track"><div id="analyzeAllBar" class="progress-bar"></div></div>
+      </div>
+      <div id="uploadStatus" class="analyze-all-status hidden">
+        <div id="uploadText"></div>
+        <div class="progress-track"><div id="uploadBar" class="progress-bar"></div></div>
+      </div>
+
+      <div id="noClipsState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="none"><path d="M9.5 9.5 14.5 12 9.5 14.5v-5Z" fill="currentColor"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/></svg>
+        </div>
+        <h2 data-i18n="noClips.title">No video files found</h2>
+        <p data-i18n="noClips.body">This folder doesn't have any supported video files yet.</p>
+      </div>
+
+      <div id="clipGrid" class="clip-grid"></div>
+    </div>
+
+    <a id="fbLink" class="footer-link hidden" href="#" target="_blank" data-i18n="footer.openFb">Open full file manager (FileBrowser) &rarr;</a>
+
+    <div id="settingsModal" class="modal hidden">
+      <div class="modal-content">
+        <h2>Settings</h2>
+        <label>Local Clips Folder</label>
+        <input id="clipsFolderInput" type="text" placeholder="C:\path\to\clips" />
+        <p class="hint">The local filesystem path ffmpeg analyzes directly — same folder FileBrowser serves.</p>
+        <label>OpenRouter API Key</label>
+        <input id="apiKeyInput" type="password" placeholder="sk-or-..." />
+        <label>Model</label>
+        <input id="modelInput" type="text" value="google/gemini-2.5-flash" />
+        <p class="hint">Get a key at openrouter.ai. Labels and descriptions are generated in both English and Portuguese.</p>
+        <hr />
+        <label>Restricted Users</label>
+        <input id="restrictedUsernamesInput" type="text" placeholder="e.g. cannon, someuser" />
+        <p class="hint">Comma-separated FileBrowser usernames. Each is confined to a folder named after their own username — they can only see, analyze, export, and upload within it. Everyone else who isn't an admin can see and download everything but can't upload.</p>
+        <hr />
+        <label>Existing Clips</label>
+        <button id="translateExistingBtn" class="btn-ghost">Add Portuguese to Existing Clips</button>
+        <p id="translateExistingStatus" class="hint"></p>
+        <button id="mergeSimilarBtn" class="btn-ghost">Merge Similar Adjacent Clips</button>
+        <p class="hint">Collapses back-to-back segments with near-identical labels (common with fast scene cuts) into one bigger clip. Free and instant — no AI call.</p>
+        <p id="mergeSimilarStatus" class="hint"></p>
+        <div class="modal-actions">
+          <button id="closeSettingsBtn" class="btn-ghost">Cancel</button>
+          <button id="saveSettingsBtn" class="btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/search/i18n.js"></script>
+  <script src="/search/app.js"></script>
+</body>
+</html>
