@@ -6,9 +6,10 @@ contextBridge.exposeInMainWorld('api', {
   chooseFolder: () => ipcRenderer.invoke('settings:chooseFolder'),
 
   listClips: () => ipcRenderer.invoke('clips:list'),
-  getThumbnail: (videoPath) => ipcRenderer.invoke('clips:getThumbnail', videoPath),
+  getThumbnail: (videoPath, atTime) => ipcRenderer.invoke('clips:getThumbnail', videoPath, atTime),
   getSegments: (videoPath) => ipcRenderer.invoke('clips:getSegments', videoPath),
   renameSegment: (videoPath, index, label) => ipcRenderer.invoke('clips:renameSegment', { videoPath, index, label }),
+  setMenu: (videoPath, action, opts) => ipcRenderer.invoke('clips:setMenu', { videoPath, action, ...opts }),
   analyzeClip: (videoPath) => ipcRenderer.invoke('clips:analyze', videoPath),
   stopAnalysis: (videoPath) => ipcRenderer.invoke('clips:stopAnalysis', videoPath),
   onAnalyzeProgress: (cb) => ipcRenderer.on('analyze:progress', (_evt, data) => cb(data)),

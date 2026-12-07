@@ -34,4 +34,21 @@ async function requireFbAuth(req, res, next) {
   }
 }
 
-module.exports = { requireFbAuth, COOKIE_NAME };
+// For endpoints meant to be called by an external script (a Premiere
+// ExtendScript panel, a DaVinci Resolve Python script) rather than a browser
+// with a FileBrowser login — a single shared secret instead of a session
+// cookie. Grants full (admin-equivalent) access: these endpoints are opt-in
+// automation, not a multi-user surface.
+function requireScriptApiKey(req, res, next) {
+  const expected = config.get('scriptApiKey');
+  const provided = req.headers['x-api-key'] ||
+    (req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+  if (!expected || !provided || provided !== expected) {
+    return res.status(401).json({ error: 'Missing or invalid x-api-key.' });
+  }
+  req.fbUsername = 'script';
+  req.fbIsAdmin = true;
+  next();
+}
+
+module.exports = { requireFbAuth, requireScriptApiKey, COOKIE_NAME };

@@ -1,6 +1,6 @@
 {
   "name": "gta-clip-dashboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local dashboard for scanning long GTA 6 footage, auto-labeling segments with AI, and exporting clips without re-encoding.",
   "main": "src/main/main.js",
   "scripts": {
@@ -9,13 +9,38 @@
     "build:server-exe": "pkg src/server/server.js --config package.json --targets node22-win-x64 --output installer/dist/server.exe",
     "build:installer-exe": "pkg installer/installer.js --config installer/installer.pkg.json --targets node22-win-x64 --output installer/dist/VideoClipperSetup.exe",
     "build:uninstaller-exe": "pkg installer/uninstaller.js --targets node22-win-x64 --output installer/dist/VideoClipperUninstall.exe",
-    "build:all": "npm run build:server-exe && cp installer/dist/server.exe installer/assets/server.exe && npm run build:installer-exe && npm run build:uninstaller-exe"
+    "build:all": "npm run build:server-exe && cp installer/dist/server.exe installer/assets/server.exe && npm run build:installer-exe && npm run build:uninstaller-exe",
+    "build:electron": "electron-builder --win nsis"
   },
   "pkg": {
     "assets": [
       "src/server/public/**/*",
       "src/python/*.py"
     ]
+  },
+  "build": {
+    "appId": "com.cannonphelps.clipdashboard",
+    "productName": "Clip Dashboard",
+    "asar": false,
+    "files": [
+      "src/main/**/*",
+      "src/renderer/**/*",
+      "src/python/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist-electron"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    }
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -29,6 +54,7 @@
   "devDependencies": {
     "@yao-pkg/pkg": "^6.26.0",
     "electron": "^33.0.0",
+    "electron-builder": "^26.18.0",
     "playwright": "^1.65.1"
   }
 }

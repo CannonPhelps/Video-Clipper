@@ -18,16 +18,37 @@ const crypto = require('crypto');
 const { createProxyMiddleware, responseInterceptor } = require('http-proxy-middleware');
 
 const config = require('./serverConfig');
-const { requireFbAuth } = require('./filebrowserAuth');
+const { requireFbAuth, requireScriptApiKey } = require('./filebrowserAuth');
 const fb = require('./filebrowserClient');
 const { detectScenes } = require('../main/sceneDetect');
 const { labelSegment, translateSegments } = require('../main/openrouter');
 const { loadSegments, saveSegments } = require('../main/segmentsStore');
 const { mergeSimilarSegments } = require('../main/mergeSegments');
 const ffmpegLib = require('../main/ffmpeg');
+const { matchBeatsToSegments } = require('../main/openrouter');
+const { buildFcpxml } = require('../main/fcpxml');
 const { startAutoUpdateChecks } = require('./autoUpdate');
+const { getCachedPath, getCachedPathIfReady } = require('./footageCache');
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.avi', '.ts', '.flv', '.webm']);
+
+// Real scripts (see e.g. a YouTube tips video script) aren't one beat per
+// line — they're blank-line-separated paragraphs under headers like
+// "Segment 3: The vehicle menu", occasionally with an explicit shot note
+// like "[B-ROLL: ...]" or "(Record slow motion shot of...)". Splitting on
+// every line would shatter a single paragraph into disconnected sentence
+// fragments with no shared context; a header line has no footage of its own
+// to match. So: split on blank lines (paragraphs), collapse each paragraph's
+// internal line breaks to spaces, and drop paragraphs that are just a bare
+// section header.
+const HEADING_ONLY = /^(segment\s+\d+\s*:.*|intro|outro)$/i;
+function splitIntoBeats(transcript) {
+  return String(transcript)
+    .split(/\r?\n\s*\r?\n+/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .filter((p) => !HEADING_ONLY.test(p));
+}
 
 const app = express();
 app.use(cookieParser());
@@ -38,7 +59,7 @@ app.use(cookieParser());
 // pkg's snapshot fs doesn't support readdirSync on bundled asset directories
 // (ENOENT even though the files themselves are there), so the file list has
 // to be named explicitly — keep in sync with src/server/public/.
-const PUBLIC_FILES = ['app.js', 'i18n.js', 'index.html', 'style.css', 'watch.css', 'watch.html', 'watch.js'];
+const PUBLIC_FILES = ['app.js', 'i18n.js', 'index.html', 'style.css', 'watch.css', 'watch.html', 'watch.js', 'timeline.html', 'timeline.js'];
 
 function resolvePublicDir() {
   const snapshotDir = path.join(__dirname, 'public');
@@ -78,7 +99,13 @@ api.get('/me', requireFbAuth, (req, res) => {
 });
 
 api.get('/settings', requireFbAuth, (req, res) => {
-  const settings = { clipsFolder: config.get('clipsFolder'), fbBaseUrl: config.get('fbBaseUrl'), fbSource: config.get('fbSource') };
+  const settings = {
+    clipsFolder: config.get('clipsFolder'),
+    cacheFolder: config.get('cacheFolder'),
+    cacheMaxGB: config.get('cacheMaxGB'),
+    fbBaseUrl: config.get('fbBaseUrl'),
+    fbSource: config.get('fbSource'),
+  };
   // API key (and the restricted-users list) are admin-only — non-admins
   // (whoever else is logged into FileBrowser) shouldn't be able to read
   // them back out through this endpoint.
@@ -86,6 +113,7 @@ api.get('/settings', requireFbAuth, (req, res) => {
     settings.openrouterApiKey = config.get('openrouterApiKey');
     settings.openrouterModel = config.get('openrouterModel');
     settings.restrictedUsernames = config.get('restrictedUsernames');
+    settings.scriptApiKey = config.get('scriptApiKey');
   }
   res.json(settings);
 });
@@ -93,6 +121,8 @@ api.get('/settings', requireFbAuth, (req, res) => {
 api.post('/settings', requireFbAuth, (req, res) => {
   if (!req.fbIsAdmin) return res.status(403).json({ error: 'FileBrowser admin required' });
   if (req.body.clipsFolder !== undefined) config.set('clipsFolder', req.body.clipsFolder);
+  if (req.body.cacheFolder !== undefined) config.set('cacheFolder', req.body.cacheFolder);
+  if (req.body.cacheMaxGB !== undefined) config.set('cacheMaxGB', Number(req.body.cacheMaxGB) || 100);
   if (req.body.openrouterApiKey !== undefined) config.set('openrouterApiKey', req.body.openrouterApiKey);
   if (req.body.openrouterModel !== undefined) config.set('openrouterModel', req.body.openrouterModel);
   if (req.body.restrictedUsernames !== undefined) config.set('restrictedUsernames', req.body.restrictedUsernames);
@@ -190,18 +220,22 @@ api.get('/clips', requireFbAuth, async (req, res) => {
         } catch (e) { /* no local clips folder configured — falls back to FileBrowser's API below */ }
 
         let segments = [];
-        if (sidecarNames.has(sidecarName)) {
+        if (localVideoPath) {
           // Local disk read, not another round trip through FileBrowser's
           // API — this server already needs direct filesystem access for
           // ffmpeg, and skipping N parallel HTTP calls (one per analyzed
           // clip) is a big chunk of why listing was slow on a real library.
-          if (localVideoPath) {
-            segments = loadSegments(localVideoPath) || [];
-          } else {
-            try {
-              segments = JSON.parse(await fb.readFile(req.fbToken, sidecarName));
-            } catch (e) { /* leave empty on parse/fetch failure */ }
-          }
+          // Reads straight off disk rather than gating on FileBrowser's own
+          // (cached) directory listing — a sidecar we just wrote ourselves
+          // (fresh analysis, re-analysis, a manual edit) is on disk
+          // immediately, but FileBrowser's listing cache can lag behind
+          // until its next rescan, which made freshly-analyzed clips show
+          // as empty until that catch-up happened.
+          segments = loadSegments(localVideoPath) || [];
+        } else if (sidecarNames.has(sidecarName)) {
+          try {
+            segments = JSON.parse(await fb.readFile(req.fbToken, sidecarName));
+          } catch (e) { /* leave empty on parse/fetch failure */ }
         }
         let duration = null;
         try {
@@ -229,17 +263,83 @@ api.get('/clips', requireFbAuth, async (req, res) => {
 // ("Cannon/clip.mp4"), which a plain :name param won't match past the "/".
 api.get('/clip/*', requireFbAuth, requireOwnFolder, async (req, res) => {
   const name = decodeURIComponent(req.params[0]);
-  const sidecarName = sidecarNameFor(name);
-  const raw = await fb.tryReadFile(req.fbToken, sidecarName);
-  let segments = [];
-  if (raw) {
-    try { segments = JSON.parse(raw); } catch (e) { /* leave empty */ }
+  const fbVideoUrl = `/api/resources/download?source=${encodeURIComponent(config.get('fbSource'))}&file=${encodeURIComponent('/' + name)}`;
+  // Serve from the SSD footage cache when a mirror of this file already
+  // exists (from an earlier analysis/thumbnail run) — same bytes, just read
+  // off the fast drive instead of FileBrowser streaming them off the HDD.
+  // Falls straight back to FileBrowser's own URL otherwise, so anything not
+  // yet cached behaves exactly as before.
+  let videoUrl = fbVideoUrl;
+  let videoPath = null;
+  try {
+    videoPath = localPathFor(name);
+    if (getCachedPathIfReady(videoPath)) {
+      videoUrl = `/api/clipsearch/stream/${fb.encodePath(name)}`;
+    }
+  } catch (e) { /* no local clips folder configured — fall back to FileBrowser */ }
+
+  // Read the sidecar straight off disk when a local clips folder is
+  // configured — same reasoning as /clips above (skips a round trip through
+  // FileBrowser's own API, and isn't subject to whatever auth quirks that
+  // API's download route has for server-to-server Bearer-token calls, which
+  // silently came back empty for subfolder clips even though the exact same
+  // file downloaded fine via a logged-in browser's cookie session).
+  let segments = null;
+  if (videoPath) segments = loadSegments(videoPath);
+  if (!segments) {
+    const sidecarName = sidecarNameFor(name);
+    const raw = await fb.tryReadFile(req.fbToken, sidecarName);
+    if (raw) {
+      try { segments = JSON.parse(raw); } catch (e) { /* leave empty */ }
+    }
   }
-  res.json({
-    name,
-    segments,
-    videoUrl: `/api/resources/download?source=${encodeURIComponent(config.get('fbSource'))}&file=${encodeURIComponent('/' + name)}`,
+
+  res.json({ name, segments: segments || [], videoUrl });
+});
+
+// Range-request video streaming straight off the SSD cache mirror — the
+// playback equivalent of the thumbnail/analysis cache above. Only reachable
+// for files already mirrored (see getCachedPathIfReady); anything else keeps
+// going through FileBrowser's own download route instead.
+const STREAM_CONTENT_TYPES = {
+  '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime',
+  '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.ts': 'video/mp2t', '.flv': 'video/x-flv',
+};
+api.get('/stream/*', requireFbAuth, requireOwnFolder, async (req, res) => {
+  const name = decodeURIComponent(req.params[0]);
+  let videoPath;
+  try {
+    videoPath = localPathFor(name);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  const cachedPath = getCachedPathIfReady(videoPath);
+  if (!cachedPath) return res.status(404).json({ error: 'Not cached' });
+
+  const stat = fs.statSync(cachedPath);
+  const contentType = STREAM_CONTENT_TYPES[path.extname(cachedPath).toLowerCase()] || 'application/octet-stream';
+  const range = req.headers.range;
+
+  if (!range) {
+    res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': contentType, 'Accept-Ranges': 'bytes' });
+    fs.createReadStream(cachedPath).pipe(res);
+    return;
+  }
+
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match) return res.status(416).set('Content-Range', `bytes */${stat.size}`).end();
+  const start = match[1] ? parseInt(match[1], 10) : 0;
+  const end = match[2] ? parseInt(match[2], 10) : stat.size - 1;
+  if (start >= stat.size || end >= stat.size || start > end) {
+    return res.status(416).set('Content-Range', `bytes */${stat.size}`).end();
+  }
+  res.writeHead(206, {
+    'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+    'Accept-Ranges': 'bytes',
+    'Content-Length': end - start + 1,
+    'Content-Type': contentType,
   });
+  fs.createReadStream(cachedPath, { start, end }).pipe(res);
 });
 
 // Renames one segment's label in place. Reads/writes the sidecar directly
@@ -267,6 +367,53 @@ api.post('/clip/*/rename', requireFbAuth, requireOwnFolder, async (req, res) => 
   res.json({ ok: true });
 });
 
+// Marks a stretch of the recording (e.g. a game menu/pause screen) as
+// hidden — never edits the actual video file, just flags it in the sidecar
+// so the UI can skip past it in the timeline/list/playback. Three actions:
+//   - add: a brand-new manually-drawn range becomes its own segment, isMenu
+//     true, tagged source:'manual-menu' so "unhide" knows to delete it
+//     outright rather than leave a stray "Menu"-labeled segment behind.
+//   - toggle: flips isMenu on an existing (usually AI-detected) segment.
+//   - remove: deletes a manual-menu segment entirely (the "unhide" for ones
+//     created via 'add').
+api.post('/clip/*/menu', requireFbAuth, requireOwnFolder, async (req, res) => {
+  const name = decodeURIComponent(req.params[0]);
+  const { action, start, end, index } = req.body || {};
+  let videoPath;
+  try {
+    videoPath = localPathFor(name);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  const segments = loadSegments(videoPath) || [];
+
+  if (action === 'add') {
+    if (typeof start !== 'number' || typeof end !== 'number' || end <= start) {
+      return res.status(400).json({ error: 'start and end (seconds, end > start) are required' });
+    }
+    segments.push({ start, end, label: 'Menu', labelPt: 'Menu', isMenu: true, source: 'manual-menu' });
+    segments.sort((a, b) => a.start - b.start);
+  } else if (action === 'toggle') {
+    if (typeof index !== 'number' || !segments[index]) return res.status(404).json({ error: 'No such segment' });
+    segments[index].isMenu = !segments[index].isMenu;
+  } else if (action === 'remove') {
+    if (typeof index !== 'number' || !segments[index]) return res.status(404).json({ error: 'No such segment' });
+    segments.splice(index, 1);
+  } else if (action === 'bulkHide') {
+    // "Auto-hide menus" checkbox — flips isMenu on every already-labeled
+    // segment whose name matches, idempotently (not a toggle), so flipping
+    // the checkbox on/off repeatedly can't un-hide something hidden by hand.
+    const { indices } = req.body || {};
+    if (!Array.isArray(indices)) return res.status(400).json({ error: 'indices (array) is required' });
+    indices.forEach((idx) => { if (segments[idx]) segments[idx].isMenu = true; });
+  } else {
+    return res.status(400).json({ error: 'action must be "add", "toggle", "remove", or "bulkHide"' });
+  }
+
+  saveSegments(videoPath, segments);
+  res.json({ segments });
+});
+
 const baseDir = process.pkg ? path.dirname(process.execPath) : __dirname;
 const thumbsDir = path.join(baseDir, 'data', 'thumbnails');
 fs.mkdirSync(thumbsDir, { recursive: true });
@@ -286,7 +433,8 @@ api.get('/thumbnail/*', requireFbAuth, requireOwnFolder, async (req, res) => {
   const thumbPath = path.join(thumbsDir, `${key}.jpg`);
   if (!fs.existsSync(thumbPath)) {
     try {
-      await ffmpegLib.extractThumbnail(videoPath, t, thumbPath);
+      const readPath = await getCachedPath(videoPath);
+      await ffmpegLib.extractThumbnail(readPath, t, thumbPath);
     } catch (e) {
       return res.status(500).json({ error: e.message });
     }
@@ -317,38 +465,60 @@ function localPathFor(fileName) {
 // setProc so a stop request can kill it immediately rather than waiting for
 // the current clip to finish on its own.
 async function analyzeOneFile(videoPath, { onProgress, setProc } = {}) {
-  const rawSegments = await detectScenes(videoPath, () => {}, (proc) => { if (setProc) setProc(proc); });
+  // Scene detection reads the whole file once, then sample-frame extraction
+  // seeks into it again for every detected segment (3 seeks each — hundreds
+  // for a long recording). Mirroring it to a fast local drive first means
+  // all of that seeking lands on the SSD instead of a spinning disk.
+  const readPath = await getCachedPath(videoPath);
+  const rawSegments = await detectScenes(readPath, () => {}, (proc) => { if (setProc) setProc(proc); });
   if (setProc) setProc(null);
   const apiKey = config.get('openrouterApiKey');
-  const model = config.get('openrouterModel') || 'google/gemini-2.5-flash';
+  const model = config.get('openrouterModel') || 'google/gemini-3.5-flash-lite';
   const os = require('os');
   const tmpBase = path.join(os.tmpdir(), 'clip-server', path.basename(videoPath, path.extname(videoPath)));
 
-  const segments = [];
-  for (let i = 0; i < rawSegments.length; i++) {
-    const seg = rawSegments[i];
-    let label = `Clip ${i + 1}`;
-    let description = '';
-    let labelPt = '';
-    let descriptionPt = '';
-    if (apiKey) {
-      try {
-        const frameDir = path.join(tmpBase, `seg_${i}`);
-        const frames = await ffmpegLib.extractSampleFrames(videoPath, seg.start, seg.end, frameDir, 3);
-        const result = await labelSegment(apiKey, model, frames);
-        label = result.label;
-        description = result.description;
-        labelPt = result.labelPt;
-        descriptionPt = result.descriptionPt;
-        fs.rmSync(frameDir, { recursive: true, force: true });
-      } catch (e) {
-        label = `Clip ${i + 1} (labeling failed)`;
-        description = String(e.message || e);
+  // Each segment's frame-grab + labeling call is independent of every other
+  // one, but used to run one at a time — for a long recording with 80+
+  // detected cuts that's 80+ sequential OpenRouter round trips (seconds
+  // each), almost all of it spent waiting on network latency rather than
+  // doing anything CPU/disk-bound. A small worker pool overlaps those waits
+  // instead, cutting wall-clock time roughly by the pool size.
+  const LABEL_CONCURRENCY = 5;
+  const segments = new Array(rawSegments.length);
+  let completed = 0;
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      const i = nextIndex++;
+      if (i >= rawSegments.length) return;
+      const seg = rawSegments[i];
+      let label = `Clip ${i + 1}`;
+      let description = '';
+      let labelPt = '';
+      let descriptionPt = '';
+      if (apiKey) {
+        try {
+          const frameDir = path.join(tmpBase, `seg_${i}`);
+          const frames = await ffmpegLib.extractSampleFrames(readPath, seg.start, seg.end, frameDir, 3);
+          const result = await labelSegment(apiKey, model, frames);
+          label = result.label;
+          description = result.description;
+          labelPt = result.labelPt;
+          descriptionPt = result.descriptionPt;
+          fs.rmSync(frameDir, { recursive: true, force: true });
+        } catch (e) {
+          label = `Clip ${i + 1} (labeling failed)`;
+          description = String(e.message || e);
+        }
       }
+      segments[i] = { start: seg.start, end: seg.end, label, description, labelPt, descriptionPt };
+      completed++;
+      if (onProgress) onProgress({ current: completed, total: rawSegments.length });
     }
-    segments.push({ start: seg.start, end: seg.end, label, description, labelPt, descriptionPt });
-    if (onProgress) onProgress({ current: i + 1, total: rawSegments.length });
   }
+
+  await Promise.all(Array.from({ length: Math.min(LABEL_CONCURRENCY, rawSegments.length) }, worker));
   // Scene-cut detection has no sense of "same moment" — a continuous chase
   // can land as a dozen few-second slivers that the AI then labels almost
   // identically. Collapse those before saving so the clip list isn't a wall
@@ -494,7 +664,7 @@ api.post('/translate-existing', requireFbAuth, async (req, res) => {
   if (translateJob && translateJob.running) return res.status(409).json({ error: 'A translation job is already running.' });
 
   const apiKey = config.get('openrouterApiKey');
-  const model = config.get('openrouterModel') || 'google/gemini-2.5-flash';
+  const model = config.get('openrouterModel') || 'google/gemini-3.5-flash-lite';
   if (!apiKey) return res.status(400).json({ error: 'No OpenRouter API key set.' });
 
   let files;
@@ -655,6 +825,180 @@ api.post('/export/*', requireFbAuth, requireOwnFolder, async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// Flattens every analyzed clip's segments into one searchable pool for
+// transcript matching — same local-sidecar-read approach as /clips above,
+// scoped to the requesting user's own root the same way.
+async function buildSegmentPool(req) {
+  const files = await fb.listRoot(req.fbToken);
+  const root = userRootFor(req);
+  let videos = files.filter((f) => VIDEO_EXTS.has(path.extname(f.name).toLowerCase()));
+  if (root) videos = videos.filter((f) => f.name.startsWith(root));
+
+  const pool = [];
+  for (const v of videos) {
+    let videoPath;
+    try {
+      videoPath = localPathFor(v.name);
+    } catch (e) {
+      continue; // no local clips folder configured
+    }
+    const segments = loadSegments(videoPath) || [];
+    for (const seg of segments) {
+      if (seg.isMenu) continue;
+      pool.push({ name: v.name, videoPath, start: seg.start, end: seg.end, label: seg.label || '', description: seg.description || '' });
+    }
+  }
+  return pool;
+}
+
+// Same pool as buildSegmentPool above, but walks the local clips folder
+// directly on disk instead of going through FileBrowser's API — used by the
+// script-auth /timeline/auto endpoint below, which has no FileBrowser token
+// to call fb.listRoot() with.
+function buildSegmentPoolFromDisk(root) {
+  if (!root || !fs.existsSync(root)) throw new Error('No local clips folder configured.');
+  const pool = [];
+  function walk(dir, relDir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(full, rel);
+      } else if (VIDEO_EXTS.has(path.extname(entry.name).toLowerCase())) {
+        const segments = loadSegments(full) || [];
+        for (const seg of segments) {
+          if (seg.isMenu) continue;
+          pool.push({ name: rel, videoPath: full, start: seg.start, end: seg.end, label: seg.label || '', description: seg.description || '' });
+        }
+      }
+    }
+  }
+  walk(root, '');
+  return pool;
+}
+
+// Headless, one-shot version of match + export for an external script (a
+// Premiere ExtendScript panel, a DaVinci Resolve Python script) to call
+// directly — no browser session, no human review step in between. Give it a
+// transcript, get back the FCPXML timeline ready to import.
+api.post('/timeline/auto', requireScriptApiKey, async (req, res) => {
+  const transcript = String(req.body?.transcript || '');
+  const beats = splitIntoBeats(transcript);
+  if (!beats.length) return res.status(400).json({ error: 'transcript must contain at least one non-empty paragraph' });
+
+  const apiKey = config.get('openrouterApiKey');
+  const model = config.get('openrouterModel') || 'google/gemini-3.5-flash-lite';
+  if (!apiKey) return res.status(400).json({ error: 'No OpenRouter API key configured.' });
+
+  let pool;
+  try {
+    pool = buildSegmentPoolFromDisk(config.get('clipsFolder'));
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (!pool.length) return res.status(400).json({ error: 'No analyzed clips found — run clip analysis first.' });
+
+  let indices;
+  try {
+    indices = await matchBeatsToSegments(apiKey, model, beats, pool);
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+
+  const matched = indices.map((idx) => (idx === null ? null : pool[idx])).filter(Boolean);
+  if (!matched.length) return res.status(422).json({ error: 'No beats matched any clip in the library.' });
+
+  const resolved = [];
+  for (const m of matched) {
+    let sourceDuration = null;
+    try {
+      sourceDuration = await cachedProbeDuration(m.videoPath);
+    } catch (e) { /* fall back to using `end` as the asset duration */ }
+    resolved.push({ videoPath: m.videoPath, start: m.start, end: m.end, label: m.label, sourceDuration });
+  }
+
+  const fps = Number(req.body?.fps) || 30;
+  const xml = buildFcpxml(resolved, { fps, projectName: req.body?.projectName || 'AI Timeline' });
+  res.set('Content-Type', 'application/xml');
+  res.set('Content-Disposition', 'attachment; filename="ai-timeline.fcpxml"');
+  res.send(xml);
+});
+
+// Transcript -> timeline matching. Splits the transcript into one beat per
+// non-empty line, sends the whole library's labeled segments as a catalog
+// to the configured OpenRouter model, and gets back a best-fit segment (or
+// null) per beat. Returns the match data only — no clips are exported or
+// rendered here; that only happens on /timeline/export.
+api.post('/timeline/match', requireFbAuth, async (req, res) => {
+  const transcript = String(req.body?.transcript || '');
+  const beats = splitIntoBeats(transcript);
+  if (!beats.length) return res.status(400).json({ error: 'transcript must contain at least one non-empty paragraph' });
+
+  const apiKey = config.get('openrouterApiKey');
+  const model = config.get('openrouterModel') || 'google/gemini-3.5-flash-lite';
+  if (!apiKey) return res.status(400).json({ error: 'No OpenRouter API key configured.' });
+
+  let pool;
+  try {
+    pool = await buildSegmentPool(req);
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+  if (!pool.length) return res.status(400).json({ error: 'No analyzed clips found — run clip analysis first.' });
+
+  try {
+    const indices = await matchBeatsToSegments(apiKey, model, beats, pool);
+    const results = beats.map((text, i) => {
+      const idx = indices[i];
+      const m = idx === null ? null : pool[idx];
+      return {
+        text,
+        match: m ? { name: m.name, start: m.start, end: m.end, label: m.label, description: m.description } : null,
+      };
+    });
+    res.json({ beats: results });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// Converts a confirmed list of timeline items (clip name + in/out points,
+// already reviewed/edited by the user client-side) into an FCPXML file that
+// imports as a real, editable timeline in Premiere Pro or DaVinci Resolve —
+// referencing the original source files, no re-encoding.
+api.post('/timeline/export', requireFbAuth, async (req, res) => {
+  const items = req.body?.items;
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'items (non-empty array) is required' });
+
+  const resolved = [];
+  for (const item of items) {
+    const { name, start, end, label } = item || {};
+    if (typeof name !== 'string' || typeof start !== 'number' || typeof end !== 'number' || end <= start) {
+      return res.status(400).json({ error: 'Each item needs name (string), start/end (numbers, end > start)' });
+    }
+    if (!isWithinOwnFolder(req, name)) {
+      return res.status(403).json({ error: `Not allowed to use clip "${name}".` });
+    }
+    let videoPath;
+    try {
+      videoPath = localPathFor(name);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+    let sourceDuration = null;
+    try {
+      sourceDuration = await cachedProbeDuration(videoPath);
+    } catch (e) { /* fall back to using `end` as the asset duration */ }
+    resolved.push({ videoPath, start, end, label, sourceDuration });
+  }
+
+  const fps = Number(req.body?.fps) || 30;
+  const xml = buildFcpxml(resolved, { fps, projectName: req.body?.projectName || 'AI Timeline' });
+  res.set('Content-Type', 'application/xml');
+  res.set('Content-Disposition', 'attachment; filename="ai-timeline.fcpxml"');
+  res.send(xml);
 });
 
 app.use('/api/clipsearch', api);

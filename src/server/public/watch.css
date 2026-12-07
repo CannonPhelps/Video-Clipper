@@ -1,5 +1,11 @@
 #app.watch-app { width: 95vw; max-width: none; }
 .watch-app header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+.auto-hide-toggle {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--text-secondary);
+  white-space: nowrap; cursor: pointer; padding-top: 8px;
+}
+.auto-hide-toggle input { cursor: pointer; }
 .header-meta { flex: 1; min-width: 0; }
 .watch-app h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clip-sub-meta { font-size: 12.5px; color: var(--text-secondary); }
@@ -7,30 +13,173 @@
 .watch-layout { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 18px; }
 .player-main { flex: 3 1 640px; min-width: 0; }
 .player-side {
-  flex: 2 1 380px; min-width: 300px; max-height: 80vh; overflow-y: auto;
+  flex: 2 1 380px; min-width: 300px; max-height: 60vh; overflow-y: auto;
   border: 1px solid var(--divider); border-radius: var(--radius-md);
   background: var(--background); padding: 16px;
 }
 @media (max-width: 900px) { .watch-layout { flex-direction: column; } .player-side { max-height: none; width: 100%; } }
 
-video {
-  width: 100%; max-height: 60vh; border-radius: var(--radius-md);
-  background: #000; display: block;
-  box-shadow: var(--shadow-panel);
+/* Same flex ratio (3:2) and widths as .watch-layout above, so the summary
+   box lines up under the video column and Clip range lines up under the
+   clip-list column exactly. align-items: stretch makes them match height —
+   whichever box has more content sets the height, the other one stretches. */
+.below-list-row { display: flex; gap: 20px; align-items: stretch; margin-bottom: 18px; flex-wrap: wrap; }
+.below-list-row .active-card { flex: 3 1 640px; min-width: 300px; margin: 0; }
+.below-list-row .range-builder { flex: 2 1 380px; min-width: 300px; margin: 0; display: flex; flex-direction: column; }
+.below-list-row .range-builder .range-actions { margin-top: auto; padding-top: 10px; }
+@media (max-width: 900px) { .below-list-row { flex-direction: column; } }
+
+.player-wrap {
+  border-radius: var(--radius-md); overflow: hidden;
+  background: #000; box-shadow: var(--shadow-panel);
 }
+video {
+  width: 100%; max-height: 60vh;
+  background: #000; display: block;
+}
+
+/* The transport bar lives with the timeline now, like a real editor's
+   playback controls sitting right above its scrubber — not attached to
+   the video frame itself. */
+.custom-controls {
+  display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: 10px;
+  margin-bottom: 10px;
+}
+.ctrl-group { display: flex; align-items: center; gap: 6px; }
+.ctrl-left { justify-self: start; }
+.ctrl-center { justify-self: center; }
+.ctrl-right { justify-self: end; }
+@media (max-width: 480px) { .ctrl-left { display: none; } }
+.ctrl-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex-shrink: 0;
+  padding: 0; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-primary);
+  cursor: pointer;
+}
+.ctrl-btn:hover { background: var(--alt-background); }
+.ctrl-skip {
+  width: auto; gap: 2px; padding: 0 6px;
+  font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.ctrl-skip span { line-height: 1; }
+.ctrl-time {
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--text-secondary); flex-shrink: 0;
+}
+.ctrl-time-sep { color: var(--text-tertiary); font-size: 12px; }
+.volume-slider {
+  width: 70px; accent-color: var(--accent);
+  flex-shrink: 0;
+}
+@media (max-width: 560px) { .volume-slider { display: none; } }
 
 .timeline-section {
   margin-bottom: 20px;
   border: 1px solid var(--divider); border-radius: var(--radius-md);
-  background: var(--surface-primary); padding: 16px 18px;
+  background: var(--background); padding: 16px 18px 20px;
 }
+.link-clip-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 16px;
+  border: 1px solid var(--accent); border-radius: var(--radius-md);
+  background: rgb(33 150 243 / 10%);
+  padding: 10px 16px;
+  font-size: 13px; color: var(--text-primary);
+}
+
+/* A single scrubbing timeline — one track doing everything an editor's
+   scrubber does: click/drag the playhead, see the AI segment markers, and
+   see+adjust a custom selection, all drawn on the same bar instead of
+   spread across several stacked bars. */
+#timelineWrap { position: relative; }
 #timeline {
   position: relative;
   height: 36px;
   border-radius: var(--radius-sm);
   overflow: hidden;
   display: flex;
+  cursor: pointer;
+  user-select: none;
 }
+.timeline-playhead {
+  position: absolute;
+  top: -3px; bottom: -3px; left: 0;
+  width: 2px; margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 4px rgb(255 255 255 / 70%);
+  pointer-events: none;
+  z-index: 3;
+}
+.selection-overlay {
+  position: absolute;
+  top: 0; height: 36px;
+  background: rgb(33 150 243 / 18%);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+/* Squared trim handles (like a real editor's) rather than an invisible hit
+   area — a solid block that sticks out slightly past the track, with a
+   small grip mark in the middle to signal it's draggable. */
+.selection-handle {
+  position: absolute;
+  top: -3px; bottom: -3px; width: 12px;
+  margin-left: -6px;
+  background: var(--accent);
+  border-radius: 3px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  display: flex; align-items: center; justify-content: center;
+}
+.selection-handle:hover { background: var(--accent-strong); }
+.selection-handle::after {
+  content: '';
+  width: 2px; height: 8px;
+  background: rgb(0 0 0 / 35%);
+  border-radius: 1px;
+  box-shadow: 4px 0 rgb(0 0 0 / 35%), -4px 0 rgb(0 0 0 / 35%);
+}
+.selection-handle[data-handle="start"] { left: 0; }
+.selection-handle[data-handle="end"] { left: 100%; }
+
+/* Hover scrub-preview — a frame + timecode that follows the cursor above
+   the timeline, like scrubbing a real editor's timeline. */
+.hover-preview {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 4;
+  text-align: center;
+}
+.hover-preview img {
+  display: block;
+  width: 140px; aspect-ratio: 16/9; object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--divider);
+  background: #000;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 50%);
+}
+.hover-preview-time {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  color: #fff; background: rgb(0 0 0 / 80%);
+  padding: 2px 7px; border-radius: 999px;
+}
+.marker-menu {
+  background-image: repeating-linear-gradient(
+    45deg, rgb(255 255 255 / 12%) 0 4px, rgb(0 0 0 / 25%) 4px 8px
+  ) !important;
+  background-color: var(--text-tertiary) !important;
+  opacity: 0.55 !important;
+  cursor: pointer;
+}
+.marker-menu:hover { opacity: 0.85 !important; }
+
 .marker { position: relative; height: 100%; cursor: pointer; opacity: 0.8; border-right: 2px solid var(--background); transition: opacity .15s ease; }
 .marker:hover, .marker.active { opacity: 1; }
 /* A clip with hundreds of segments packs markers down to a pixel or two wide
@@ -41,10 +190,6 @@ video {
 .marker.active::after { content: ''; position: absolute; inset: 0; outline: 2px solid #fff; outline-offset: -2px; }
 #timelineRuler { position: relative; height: 16px; margin-top: 6px; font-size: 10px; color: var(--text-tertiary); }
 #timelineRuler span { position: absolute; transform: translateX(-50%); }
-
-.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 11.5px; color: var(--text-secondary); }
-.legend-item { display: flex; align-items: center; gap: 6px; }
-.legend-swatch { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
 
 #analyzeBtn { margin-top: 14px; }
 #analyzeStatus { font-size: 12.5px; color: var(--text-secondary); margin-top: 8px; }
@@ -69,7 +214,63 @@ video {
 .active-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 .active-actions .btn-sm { padding: 7px 12px; font-size: 12px; }
 
-.segment-search { padding-left: 13px; margin-bottom: 12px; font-size: 13px; }
+.segment-search {
+  padding-left: 13px; margin-bottom: 12px; font-size: 13px;
+  position: sticky; top: 0; z-index: 2;
+  background: var(--background);
+}
+
+.range-builder {
+  border: 1px solid var(--divider); border-radius: var(--radius-md);
+  background: var(--surface-primary);
+  padding: 16px 18px; margin-bottom: 16px;
+}
+.range-builder h2 {
+  font-size: 13px; font-weight: 600; letter-spacing: .01em;
+  margin: 0 0 14px; color: var(--text-primary);
+}
+.range-row {
+  display: grid; grid-template-columns: 40px 90px 1fr;
+  align-items: center; gap: 10px; margin-bottom: 10px;
+}
+.range-row label { font-size: 12px; color: var(--text-secondary); }
+.range-time-input {
+  width: 100%; box-sizing: border-box;
+  font-size: 13px; font-variant-numeric: tabular-nums; text-align: center;
+  padding: 7px 8px; border-radius: var(--radius-sm);
+  border: 1px solid var(--divider);
+  background: var(--background); color: var(--text-primary);
+  transition: border-color .15s ease;
+}
+.range-time-input:focus { border-color: var(--accent); outline: none; }
+.range-row .btn-sm { justify-self: start; }
+#rangeBuilderSummary {
+  display: inline-flex; align-items: center;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  background: var(--accent-dim); border-radius: 999px;
+  padding: 5px 12px; margin: 4px 0 2px;
+}
+#rangeBuilderSummary:empty { display: none; }
+.range-builder #selectionLabelInput { display: block; width: 100%; margin: 2px 0 10px; }
+.range-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* Color-code each button by what it does, instead of every secondary
+   action looking like plain gray "ghost" buttons. */
+#rangeStartNowBtn, #rangeEndNowBtn {
+  background: var(--accent-dim); color: var(--accent-strong); border-color: transparent;
+}
+#rangeStartNowBtn:hover:not(:disabled), #rangeEndNowBtn:hover:not(:disabled) { background: rgb(91 155 216 / 22%); }
+#rangeExportUrlBtn {
+  background: var(--good-dim); color: var(--good); border-color: transparent;
+}
+#rangeExportUrlBtn:hover:not(:disabled) { background: rgb(111 191 138 / 22%); }
+#rangeClearBtn {
+  background: var(--danger-dim); color: var(--danger); border-color: transparent;
+}
+#rangeClearBtn:hover:not(:disabled) { background: rgb(226 114 122 / 22%); }
+#rangeBuilderStatus { font-size: 12px; margin-top: 8px; }
+#rangeBuilderStatus:empty { margin-top: 0; }
+#rangeBuilderStatus:not(:empty) { margin-top: 6px; }
 
 #segmentCount { margin-top: 0; }
 .segment-row {
@@ -87,6 +288,7 @@ video {
 .segment-row:hover { background: rgb(255 255 255 / 3%); }
 .segment-row.active { background: var(--accent-dim); border-color: var(--accent); }
 .segment-row .seg-left { flex: 1; min-width: 0; display: flex; gap: 10px; }
+.hide-seg-btn { flex-shrink: 0; align-self: center; }
 .segment-row .seg-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .segment-row .time { font-size: 11.5px; color: var(--text-secondary); font-weight: 500; }
 .segment-row .description {

@@ -26,6 +26,7 @@
             <option value="pt">Português</option>
           </select>
         </div>
+        <a href="/search/timeline.html" class="btn-ghost">AI Timeline</a>
         <span id="whoamiText"></span>
         <button id="settingsBtn" class="btn-icon hidden" title="Settings">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V20a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .33-1.87 1.7 1.7 0 0 0-1.55-1.04H4a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.33-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.33h.07A1.7 1.7 0 0 0 11.1 4.1V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.04 1.55 1.7 1.7 0 0 0 1.87-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.33 1.87v.07c.27.7.9 1.2 1.65 1.23H20a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.55 1.04Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
@@ -81,10 +82,16 @@
         <label>Local Clips Folder</label>
         <input id="clipsFolderInput" type="text" placeholder="C:\path\to\clips" />
         <p class="hint">The local filesystem path ffmpeg analyzes directly — same folder FileBrowser serves.</p>
+        <label>SSD Cache Folder (optional)</label>
+        <input id="cacheFolderInput" type="text" placeholder="e.g. C:\VideoClipperCache" />
+        <p class="hint">If your clips live on a hard drive, point this at a folder on an SSD. Footage is mirrored there before analysis/thumbnails run, so the hundreds of seeks they do land on the fast drive instead of the spinning one. Leave blank to disable.</p>
+        <label>Cache Size Limit (GB)</label>
+        <input id="cacheMaxGBInput" type="number" min="1" placeholder="100" />
+        <p class="hint">Oldest cached files are deleted once the cache folder passes this size.</p>
         <label>OpenRouter API Key</label>
         <input id="apiKeyInput" type="password" placeholder="sk-or-..." />
         <label>Model</label>
-        <input id="modelInput" type="text" value="google/gemini-2.5-flash" />
+        <input id="modelInput" type="text" value="google/gemini-3.5-flash-lite" />
         <p class="hint">Get a key at openrouter.ai. Labels and descriptions are generated in both English and Portuguese.</p>
         <hr />
         <label>Restricted Users</label>

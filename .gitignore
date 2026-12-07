@@ -1,6 +1,7 @@
 node_modules/
 installer/dist/
 installer/assets/*.exe
+dist-electron/
 data/
 *.log
 

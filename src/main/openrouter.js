@@ -146,4 +146,48 @@ async function translateSegments(apiKey, model, segments, onProgress) {
   return result;
 }
 
-module.exports = { labelSegment, translateSegments };
+// One LLM call maps every transcript beat to the best-fit catalog entry
+// index (or null). catalogEntries is [{label, description}], in the same
+// order as the pool the caller will resolve indices against. A single
+// batched call keeps this cheap for an MVP instead of a per-beat embedding
+// search — fine up to a few hundred catalog entries; beyond that the prompt
+// outgrows the model's context and this would need to move to embeddings.
+async function matchBeatsToSegments(apiKey, model, beats, catalogEntries) {
+  const catalog = catalogEntries.map((s, i) => `${i}: ${s.label} - ${s.description}`.slice(0, 200)).join('\n');
+  const beatList = beats.map((b, i) => `${i}: ${b}`).join('\n');
+
+  const body = {
+    model,
+    messages: [{
+      role: 'user',
+      content:
+        'You are picking footage clips to match lines of a transcript/script for a video edit.\n' +
+        'Below is a catalog of available clips (index: label - description), followed by the script beats (index: text).\n' +
+        'For each beat, pick the single best-matching clip index from the catalog. A clip may be reused for at most one beat each; prefer leaving a beat unmatched (null) over a poor match.\n' +
+        'Respond with ONLY a JSON array of length ' + beats.length + ', where element i is the chosen catalog index (number) or null for beat i. No markdown, no extra text.\n\n' +
+        '--- CLIP CATALOG ---\n' + catalog + '\n\n' +
+        '--- SCRIPT BEATS ---\n' + beatList,
+    }],
+  };
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`OpenRouter error ${res.status}: ${(await res.text()).slice(0, 500)}`);
+
+  const json = await res.json();
+  const content = json.choices?.[0]?.message?.content ?? '[]';
+  const match = content.match(/\[[\s\S]*\]/);
+  const picks = JSON.parse(match ? match[0] : content);
+
+  const used = new Set();
+  return picks.map((idx) => {
+    if (idx === null || idx === undefined || used.has(idx) || !catalogEntries[idx]) return null;
+    used.add(idx);
+    return idx;
+  });
+}
+
+module.exports = { labelSegment, translateSegments, matchBeatsToSegments };

@@ -106,17 +106,21 @@ ipcMain.handle('clips:list', async () => {
   return clips.sort((a, b) => b.mtime - a.mtime);
 });
 
-ipcMain.handle('clips:getThumbnail', async (_evt, videoPath) => {
+ipcMain.handle('clips:getThumbnail', async (_evt, videoPath, atTime) => {
   const stat = fs.statSync(videoPath);
-  const key = crypto.createHash('md5').update(`${videoPath}:${stat.mtimeMs}`).digest('hex');
+  const keySuffix = atTime != null ? `:${atTime.toFixed(1)}` : '';
+  const key = crypto.createHash('md5').update(`${videoPath}:${stat.mtimeMs}${keySuffix}`).digest('hex');
   const thumbPath = path.join(thumbsDir, `${key}.jpg`);
 
   if (!fs.existsSync(thumbPath)) {
-    let duration = 10;
-    try {
-      duration = await ffmpegLib.probeDuration(videoPath);
-    } catch (e) { /* fall back to default */ }
-    const at = Math.min(Math.max(duration * 0.1, 1), duration - 0.5 > 0 ? duration - 0.5 : 0.5);
+    let at = atTime;
+    if (at == null) {
+      let duration = 10;
+      try {
+        duration = await ffmpegLib.probeDuration(videoPath);
+      } catch (e) { /* fall back to default */ }
+      at = Math.min(Math.max(duration * 0.1, 1), duration - 0.5 > 0 ? duration - 0.5 : 0.5);
+    }
     await ffmpegLib.extractThumbnail(videoPath, at, thumbPath);
   }
 
@@ -133,6 +137,29 @@ ipcMain.handle('clips:renameSegment', (_evt, { videoPath, index, label }) => {
     segments[index].label = label;
     saveSegments(videoPath, segments);
   }
+  return segments;
+});
+
+// Marks a stretch of the recording (e.g. a game menu) as hidden without
+// touching the actual video file — see server.js's '/clip/*/menu' for the
+// shared semantics of each action (this is the Electron-local equivalent).
+ipcMain.handle('clips:setMenu', (_evt, { videoPath, action, start, end, index, indices }) => {
+  const segments = loadSegments(videoPath) || [];
+
+  if (action === 'add') {
+    segments.push({ start, end, label: 'Menu', labelPt: 'Menu', isMenu: true, source: 'manual-menu' });
+    segments.sort((a, b) => a.start - b.start);
+  } else if (action === 'toggle') {
+    if (segments[index]) segments[index].isMenu = !segments[index].isMenu;
+  } else if (action === 'remove') {
+    if (segments[index]) segments.splice(index, 1);
+  } else if (action === 'bulkHide') {
+    // "Auto-hide menus" checkbox — idempotent (not a toggle), so flipping
+    // it on/off repeatedly can't un-hide something hidden by hand.
+    (indices || []).forEach((idx) => { if (segments[idx]) segments[idx].isMenu = true; });
+  }
+
+  saveSegments(videoPath, segments);
   return segments;
 });
 

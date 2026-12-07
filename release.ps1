@@ -31,7 +31,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
 } else {
     Write-Host ""
     Write-Host "gh CLI not found. Publish manually:"
-    Write-Host "  1. Go to https://github.com/cannonball361/video-clipper/releases/new"
+    Write-Host "  1. Go to https://github.com/CannonPhelps/Video-Clipper/releases/new"
     Write-Host "  2. Tag: v$Version (already pushed)"
     Write-Host "  3. Attach file: $exePath"
     Write-Host "  4. Publish release"

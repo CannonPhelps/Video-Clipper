@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Timeline</title>
+<link rel="stylesheet" href="/search/style.css" />
+<style>
+  .tl-wrap { max-width: 900px; margin: 0 auto; padding: 24px; }
+  .tl-textarea { width: 100%; min-height: 160px; font-family: inherit; font-size: 14px; padding: 10px; box-sizing: border-box; }
+  .tl-row { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  .tl-beat { border: 1px solid var(--divider, #ddd); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .tl-beat-text { font-weight: 600; margin-bottom: 4px; }
+  .tl-beat-match { font-size: 13px; opacity: 0.85; }
+  .tl-beat-nomatch { font-size: 13px; opacity: 0.6; font-style: italic; }
+  .tl-beat-remove { float: right; }
+  .tl-status { font-size: 13px; opacity: 0.8; min-height: 18px; }
+</style>
+</head>
+<body>
+  <div class="tl-wrap">
+    <header style="margin-bottom: 16px;">
+      <a href="/" class="btn-ghost">&larr; Back to clips</a>
+      <h1>AI Timeline</h1>
+      <p class="subtitle">Paste a transcript (one beat per line) to match it against your labeled clip library, review the picks, then export an editable timeline for Premiere Pro or DaVinci Resolve.</p>
+    </header>
+
+    <textarea id="transcriptInput" class="tl-textarea" placeholder="One line per beat, e.g.:&#10;Jason pulls up to the dealership&#10;Lucia argues with the clerk&#10;They speed off in the stolen car"></textarea>
+    <div class="tl-row">
+      <button id="matchBtn" class="btn-primary">Generate Timeline</button>
+      <span id="matchStatus" class="tl-status"></span>
+    </div>
+
+    <div id="resultsSection" class="hidden">
+      <h2>Matched beats</h2>
+      <div id="beatList"></div>
+      <div class="tl-row">
+        <label>FPS: <input id="fpsInput" type="number" value="30" min="1" max="120" style="width:60px;" /></label>
+        <button id="exportBtn" class="btn-primary">Export FCPXML</button>
+        <span id="exportStatus" class="tl-status"></span>
+      </div>
+    </div>
+  </div>
+  <script src="/search/timeline.js"></script>
+</body>
+</html>

@@ -228,44 +228,42 @@ function renderBrowseCard(clip, i) {
   `;
 }
 
-// A search match spans the full grid row — thumbnail on the left, every
-// matching moment in that clip listed on the right, each independently
-// clickable straight to that timestamp on the full watch page.
-function renderSearchResultCard(clip, segments, i) {
+// Each matching moment gets its own full-width row with its own thumbnail
+// (taken at that moment's own timestamp) instead of nesting every match as
+// text inside one card — a clip with several matching moments shows up once
+// per moment, flat in the list.
+function renderSearchResultRow(clip, segment, i, query) {
   const { html: analyzeControl, stateClass } = analyzeControlFor(clip);
-  const thumbTime = segments.length ? segments[0].start + 0.5 : (clip.analyzed && clip.segments.length ? clip.segments[0].start + 0.5 : 1);
+  const thumbTime = segment ? segment.start + Math.min(1, (segment.end - segment.start) / 2) : (clip.analyzed && clip.segments.length ? clip.segments[0].start + 0.5 : 1);
   const thumbUrl = `/api/clipsearch/thumbnail/${encodePath(clip.name)}?t=${Math.max(0, thumbTime).toFixed(1)}`;
   const statusBadge = clip.analyzed
     ? `<span class="badge analyzed">${escapeHtml(tn('card.analyzedCount', clip.segments.length))}</span>`
     : `<span class="badge unanalyzed">${escapeHtml(t('card.notAnalyzed'))}</span>`;
 
-  const matchListHtml = segments.length
-    ? segments.map((seg) => `
-      <div class="match-item" data-start="${seg.start}">
-        <span class="match-time">${fmtTime(seg.start)}</span>
-        <span class="match-label">${escapeHtml(segLabel(seg))}</span>
-      </div>
-    `).join('')
-    : `<div class="match-item-empty">${escapeHtml(t('card.matchedByName'))}</div>`;
+  // When a moment matched only in its description (not its label), show
+  // that description snippet too — otherwise the match looks unexplained.
+  const description = segment ? segDescription(segment) : '';
+  const q = (query || '').toLowerCase();
+  const labelMatched = segment && segLabel(segment).toLowerCase().includes(q);
+  const showDescription = segment && description && (!labelMatched || !q);
 
   return `
-    <div class="clip-card search-result ${stateClass}" style="animation-delay:${Math.min(i * 30, 300)}ms" data-name="${escapeHtml(clip.name)}">
+    <div class="clip-card search-result ${stateClass}" style="animation-delay:${Math.min(i * 30, 300)}ms" data-name="${escapeHtml(clip.name)}" data-start="${segment ? segment.start : ''}">
       <div class="thumb-wrap">
-        <img src="${thumbUrl}" alt="" loading="lazy" />
+        <img src="${thumbUrl}" alt="" loading="eager" fetchpriority="high" />
         <div class="play-overlay">
           <svg viewBox="0 0 24 24" width="40" height="40" fill="#fff"><circle cx="12" cy="12" r="11" fill="rgba(0,0,0,0.45)"/><path d="M10 8.5 16 12l-6 3.5v-7Z"/></svg>
         </div>
-        ${clip.duration ? `<div class="duration-badge">${fmtTime(clip.duration)}</div>` : ''}
+        ${segment ? `<div class="duration-badge">${fmtTime(segment.start)}</div>` : clip.duration ? `<div class="duration-badge">${fmtTime(clip.duration)}</div>` : ''}
       </div>
       <div class="card-body">
-        <div class="name">${escapeHtml(clip.name)}</div>
+        <div class="name">${segment ? escapeHtml(segLabel(segment)) : escapeHtml(clip.name)}</div>
         <div class="meta">
-          <span>${fmtSize(clip.size)}</span>
-          ${statusBadge}
-          ${segments.length ? `<span class="badge match-count">${escapeHtml(tn('card.matchCount', segments.length))}</span>` : ''}
+          <span>${segment ? `${escapeHtml(clip.name)} &middot; ${fmtTime(segment.start)}` : fmtSize(clip.size)}</span>
+          ${segment ? '' : statusBadge}
         </div>
+        ${showDescription ? `<div class="match-description">${escapeHtml(description)}</div>` : ''}
         ${analyzeControl ? `<div class="card-actions">${analyzeControl}</div>` : ''}
-        <div class="match-list">${matchListHtml}</div>
       </div>
     </div>
   `;
@@ -290,29 +288,30 @@ function renderClips() {
     return;
   }
 
-  clipGridEl.innerHTML = results.map(({ clip, segments }, i) =>
-    query ? renderSearchResultCard(clip, segments, i) : renderBrowseCard(clip, i)
-  ).join('');
+  clipGridEl.classList.toggle('search-results', !!query);
 
-  clipGridEl.querySelectorAll('.match-item').forEach((item) => {
-    item.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const card = item.closest('.clip-card');
-      const clip = allClips.find((c) => c.name === card.dataset.name);
-      if (!clip) return;
-      location.href = `${clip.fileUrl}?t=${item.dataset.start}`;
+  if (query) {
+    let i = 0;
+    const rows = [];
+    results.forEach(({ clip, segments }) => {
+      if (segments.length) {
+        segments.forEach((seg) => rows.push(renderSearchResultRow(clip, seg, i++, query)));
+      } else {
+        rows.push(renderSearchResultRow(clip, null, i++, query));
+      }
     });
-  });
+    clipGridEl.innerHTML = rows.join('');
+  } else {
+    clipGridEl.innerHTML = results.map(({ clip }, i) => renderBrowseCard(clip, i)).join('');
+  }
+
   clipGridEl.querySelectorAll('.clip-card').forEach((card) => {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.analyzeBtn') || e.target.closest('.match-item')) return;
+      if (e.target.closest('.analyzeBtn')) return;
       const clip = allClips.find((c) => c.name === card.dataset.name);
       if (!clip) return;
-      const result = results.find((r) => r.clip.name === clip.name);
-      const firstMatch = result && result.segments && result.segments[0];
-      // Always the full watch page — if the click came from a search match,
-      // jump straight to the first matching moment there.
-      location.href = firstMatch ? `${clip.fileUrl}?t=${firstMatch.start}` : clip.fileUrl;
+      const start = card.dataset.start;
+      location.href = start ? `${clip.fileUrl}?t=${start}` : clip.fileUrl;
     });
   });
   clipGridEl.querySelectorAll('.analyzeBtn').forEach((btn) => {
@@ -361,8 +360,10 @@ settingsBtn.addEventListener('click', async () => {
   try {
     const settings = await api('/api/clipsearch/settings');
     document.getElementById('clipsFolderInput').value = settings.clipsFolder || '';
+    document.getElementById('cacheFolderInput').value = settings.cacheFolder || '';
+    document.getElementById('cacheMaxGBInput').value = settings.cacheMaxGB || 100;
     document.getElementById('apiKeyInput').value = settings.openrouterApiKey || '';
-    document.getElementById('modelInput').value = settings.openrouterModel || 'google/gemini-2.5-flash';
+    document.getElementById('modelInput').value = settings.openrouterModel || 'google/gemini-3.5-flash-lite';
     document.getElementById('restrictedUsernamesInput').value = settings.restrictedUsernames || '';
   } catch (e) { /* fields stay blank — save still works */ }
   document.getElementById('translateExistingStatus').textContent = '';
@@ -377,6 +378,8 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
       method: 'POST',
       body: JSON.stringify({
         clipsFolder: document.getElementById('clipsFolderInput').value,
+        cacheFolder: document.getElementById('cacheFolderInput').value,
+        cacheMaxGB: document.getElementById('cacheMaxGBInput').value,
         openrouterApiKey: document.getElementById('apiKeyInput').value,
         openrouterModel: document.getElementById('modelInput').value,
         restrictedUsernames: document.getElementById('restrictedUsernamesInput').value,

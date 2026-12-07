@@ -18,6 +18,16 @@ const progressFill = document.getElementById('progressFill');
 const analyzeBtn = document.getElementById('analyzeBtn');
 const analyzeBtnText = document.getElementById('analyzeBtnText');
 const stopAnalyzeBtn = document.getElementById('stopAnalyzeBtn');
+const autoHideMenusCheckbox = document.getElementById('autoHideMenusCheckbox');
+const timelineWrap = document.getElementById('timelineWrap');
+const selectionOverlay = document.getElementById('selectionOverlay');
+const selectionHandleStart = document.getElementById('selectionHandleStart');
+const selectionHandleEnd = document.getElementById('selectionHandleEnd');
+const selectionCard = document.getElementById('selectionCard');
+const selectionTimeEl = document.getElementById('selectionTime');
+const selectionLabelInput = document.getElementById('selectionLabelInput');
+const exportSelectionBtn = document.getElementById('exportSelectionBtn');
+const clearSelectionBtn = document.getElementById('clearSelectionBtn');
 
 let currentClip = null;
 let currentSegments = [];
@@ -79,19 +89,17 @@ let dashboardClips = [];
 let searchQuery = '';
 
 function matchClip(clip, query) {
-  if (!query) return { matched: true, segment: null };
+  if (!query) return { matched: true, segments: [] };
   const q = query.toLowerCase();
-  if (clip.name.toLowerCase().includes(q)) return { matched: true, segment: null };
-  const segments = clip.segments || [];
-  const segment = segments.find(
+  const segments = (clip.segments || []).filter(
     (s) =>
       (s.label && s.label.toLowerCase().includes(q)) ||
       (s.description && s.description.toLowerCase().includes(q)) ||
       (s.labelPt && s.labelPt.toLowerCase().includes(q)) ||
       (s.descriptionPt && s.descriptionPt.toLowerCase().includes(q))
   );
-  if (segment) return { matched: true, segment };
-  return { matched: false, segment: null };
+  if (clip.name.toLowerCase().includes(q) || segments.length) return { matched: true, segments };
+  return { matched: false, segments: [] };
 }
 
 async function loadDashboard() {
@@ -135,45 +143,69 @@ function renderClipList() {
     return;
   }
 
-  results.forEach(({ clip, segment }, i) => {
-    const card = document.createElement('div');
-    card.className = 'clip-card';
-    card.style.animationDelay = `${Math.min(i * 30, 300)}ms`;
-    card.innerHTML = `
-      <div class="thumb-wrap">
-        <div class="thumb-placeholder">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.5"/></svg>
-        </div>
-        <div class="play-overlay">
-          <svg viewBox="0 0 24 24" width="40" height="40" fill="#fff"><circle cx="12" cy="12" r="11" fill="rgba(0,0,0,0.45)"/><path d="M10 8.5 16 12l-6 3.5v-7Z"/></svg>
-        </div>
-        <div class="duration-badge">${fmtTime(clip.duration)}</div>
-      </div>
-      <div class="card-body">
-        <div class="name">${escapeHtml(clip.name)}</div>
-        <div class="meta">
-          <span>${fmtSize(clip.size)}</span>
-          <span class="badge ${clip.analyzed ? 'analyzed' : 'unanalyzed'}">${clip.analyzed ? `${clip.segmentCount} clips` : 'Not analyzed'}</span>
-        </div>
-        ${segment ? `
-        <div class="match-snippet">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <span>${escapeHtml(segment.label)} (${fmtTime(segment.start)})</span>
-        </div>` : ''}
-      </div>
-    `;
-    card.addEventListener('click', () => openPlayer(clip, segment));
-    clipListEl.appendChild(card);
+  if (!searchQuery) {
+    clipListEl.classList.remove('search-results');
+    results.forEach(({ clip }, i) => renderClipCard(clip, null, i));
+    return;
+  }
 
-    window.api.getThumbnail(clip.path).then((url) => {
-      const img = document.createElement('img');
-      img.src = url;
-      img.loading = 'lazy';
-      const wrap = card.querySelector('.thumb-wrap');
-      const placeholder = wrap.querySelector('.thumb-placeholder');
-      img.onload = () => placeholder.replaceWith(img);
-    }).catch(() => {});
+  // While searching, flatten every matching moment into its own row (one
+  // thumbnail each, taken at that moment's own timestamp) instead of
+  // nesting matched segments as text inside a single clip card — a clip
+  // with several matching moments shows up once per moment.
+  clipListEl.classList.add('search-results');
+  let i = 0;
+  results.forEach(({ clip, segments }) => {
+    if (segments.length) {
+      segments.forEach((segment) => renderClipCard(clip, segment, i++, searchQuery));
+    } else {
+      renderClipCard(clip, null, i++, searchQuery);
+    }
   });
+}
+
+function renderClipCard(clip, segment, i, query) {
+  const card = document.createElement('div');
+  card.className = 'clip-card';
+  card.style.animationDelay = `${Math.min(i * 30, 300)}ms`;
+
+  // When a moment matched only in its description (not its label), show
+  // that description too — otherwise the match looks unexplained.
+  const q = (query || '').toLowerCase();
+  const labelMatched = segment && segment.label && segment.label.toLowerCase().includes(q);
+  const showDescription = segment && segment.description && (!labelMatched || !q);
+
+  card.innerHTML = `
+    <div class="thumb-wrap">
+      <div class="thumb-placeholder">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.5"/></svg>
+      </div>
+      <div class="play-overlay">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="#fff"><circle cx="12" cy="12" r="11" fill="rgba(0,0,0,0.45)"/><path d="M10 8.5 16 12l-6 3.5v-7Z"/></svg>
+      </div>
+      <div class="duration-badge">${fmtTime(segment ? segment.end - segment.start : clip.duration)}</div>
+    </div>
+    <div class="card-body">
+      <div class="name">${escapeHtml(segment ? segment.label : clip.name)}</div>
+      <div class="meta">
+        <span>${segment ? `${escapeHtml(clip.name)} &middot; ${fmtTime(segment.start)}` : fmtSize(clip.size)}</span>
+        ${segment ? '' : `<span class="badge ${clip.analyzed ? 'analyzed' : 'unanalyzed'}">${clip.analyzed ? `${clip.segmentCount} clips` : 'Not analyzed'}</span>`}
+      </div>
+      ${showDescription ? `<div class="match-description">${escapeHtml(segment.description)}</div>` : ''}
+    </div>
+  `;
+  card.addEventListener('click', () => openPlayer(clip, segment));
+  clipListEl.appendChild(card);
+
+  const thumbAt = segment ? segment.start + Math.min(1, (segment.end - segment.start) / 2) : undefined;
+  window.api.getThumbnail(clip.path, thumbAt).then((url) => {
+    const img = document.createElement('img');
+    img.src = url;
+    img.loading = 'lazy';
+    const wrap = card.querySelector('.thumb-wrap');
+    const placeholder = wrap.querySelector('.thumb-placeholder');
+    img.onload = () => placeholder.replaceWith(img);
+  }).catch(() => {});
 }
 
 document.getElementById('searchInput').addEventListener('input', (e) => {
@@ -185,6 +217,7 @@ document.getElementById('searchInput').addEventListener('input', (e) => {
 
 async function openPlayer(clip, jumpToSegment) {
   currentClip = clip;
+  selection = null;
   dashboardView.classList.add('hidden');
   playerView.classList.remove('hidden');
   playerTitle.textContent = clip.name;
@@ -192,6 +225,7 @@ async function openPlayer(clip, jumpToSegment) {
   currentSegments = await window.api.getSegments(clip.path);
   analyzeBtnText.textContent = currentSegments.length ? 'Re-analyze Clip' : 'Analyze Clip';
   renderTimeline();
+  if (autoHideMenusCheckbox.checked) autoHideMatchingMenus();
   pendingSeek = jumpToSegment ? jumpToSegment.start : null;
 }
 
@@ -203,13 +237,14 @@ function renderTimeline() {
   timelineEl.innerHTML = '';
   timelineRuler.innerHTML = '';
   segmentPanelEl.innerHTML = '';
-  segmentCountEl.textContent = currentSegments.length
-    ? `${currentSegments.length} segment${currentSegments.length === 1 ? '' : 's'}`
+  const visibleCount = currentSegments.filter((s) => !s.isMenu).length;
+  segmentCountEl.textContent = visibleCount
+    ? `${visibleCount} segment${visibleCount === 1 ? '' : 's'}`
     : '';
 
   const duration = video.duration || currentClip.duration || 1;
 
-  if (!currentSegments.length) {
+  if (!visibleCount) {
     segmentPanelEl.innerHTML = `<div style="color:var(--text-faint);font-size:12.5px;padding:20px 4px;text-align:center;">No segments yet. Click "Analyze Clip" to detect and label scenes.</div>`;
   }
 
@@ -223,16 +258,22 @@ function renderTimeline() {
   }
 
   currentSegments.forEach((seg, i) => {
+    // Hidden (menu) segments get no marker at all — the timeline just shows
+    // plain background for that stretch, as if nothing were ever detected
+    // there. Still reachable to unhide via the hidden-menu panel below.
+    if (seg.isMenu) return;
+
     const leftPct = (seg.start / duration) * 100;
     const widthPct = ((seg.end - seg.start) / duration) * 100;
 
     const marker = document.createElement('div');
-    marker.className = `marker ${paletteClass(i)}`;
     marker.style.left = `${leftPct}%`;
     marker.style.width = `${widthPct}%`;
+    marker.dataset.index = i;
+
+    marker.className = `marker ${paletteClass(i)}`;
     marker.title = `${seg.label} (${fmtTime(seg.start)} - ${fmtTime(seg.end)})`;
     marker.textContent = seg.label;
-    marker.dataset.index = i;
     marker.addEventListener('click', () => {
       video.currentTime = seg.start;
       video.play();
@@ -260,6 +301,9 @@ function renderTimeline() {
         <button class="btn-primary btn-sm exportBtn">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Export
+        </button>
+        <button class="btn-ghost btn-sm hideBtn" title="Hide this segment (e.g. a game menu) from the list and skip it during playback">
+          Hide
         </button>
       </div>
     `;
@@ -299,6 +343,11 @@ function renderTimeline() {
       }
     });
 
+    row.querySelector('.hideBtn').addEventListener('click', async () => {
+      currentSegments = await window.api.setMenu(currentClip.path, 'toggle', { index: i });
+      renderTimeline();
+    });
+
     segmentPanelEl.appendChild(row);
   });
 
@@ -307,6 +356,7 @@ function renderTimeline() {
     playheadEl.className = 'playhead';
   }
   timelineEl.appendChild(playheadEl);
+  renderHiddenMenuList();
 }
 
 function highlightSegment(index) {
@@ -318,8 +368,201 @@ function highlightSegment(index) {
   });
 }
 
+// "Auto-hide menus" checkbox, top right of the player. When on, any
+// already-labeled segment whose name matches "menu" (e.g. an AI-detected
+// "In-game menu") gets hidden automatically — no manual clicking, no
+// re-analysis needed. Preference persists locally; re-applied whenever
+// segments load or change (including after a fresh analysis run).
+const AUTO_HIDE_MENUS_KEY = 'vc_autoHideMenus';
+try { autoHideMenusCheckbox.checked = localStorage.getItem(AUTO_HIDE_MENUS_KEY) === '1'; } catch (e) { /* storage blocked */ }
+autoHideMenusCheckbox.addEventListener('change', () => {
+  try { localStorage.setItem(AUTO_HIDE_MENUS_KEY, autoHideMenusCheckbox.checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+  if (autoHideMenusCheckbox.checked) autoHideMatchingMenus();
+});
+
+const MENU_NAME_PATTERN = /menu/i;
+function findMenuLikeIndices() {
+  return currentSegments
+    .map((seg, i) => ({ seg, i }))
+    .filter(({ seg }) => !seg.isMenu && (MENU_NAME_PATTERN.test(seg.label || '') || MENU_NAME_PATTERN.test(seg.labelPt || '')))
+    .map(({ i }) => i);
+}
+
+async function autoHideMatchingMenus() {
+  const indices = findMenuLikeIndices();
+  if (!indices.length) return;
+  currentSegments = await window.api.setMenu(currentClip.path, 'bulkHide', { indices });
+  renderTimeline();
+}
+
+// ---------- Hidden (menu) segments ----------
+// Segments flagged isMenu never show in the segment list and get
+// auto-skipped during playback (see the timeupdate listener below) — the
+// video file itself is untouched. This collapsible panel is the only place
+// they're still visible, so there's a way back (unhide) for anything
+// marked by mistake.
+const hiddenMenuPanel = document.getElementById('hiddenMenuPanel');
+const hiddenMenuToggle = document.getElementById('hiddenMenuToggle');
+const hiddenMenuList = document.getElementById('hiddenMenuList');
+let hiddenMenuListOpen = false;
+
+function renderHiddenMenuList() {
+  const hidden = currentSegments
+    .map((seg, i) => ({ seg, i }))
+    .filter(({ seg }) => seg.isMenu);
+
+  if (!hidden.length) {
+    hiddenMenuPanel.classList.add('hidden');
+    return;
+  }
+  hiddenMenuPanel.classList.remove('hidden');
+  hiddenMenuToggle.textContent = `${hiddenMenuListOpen ? '▾' : '▸'} ${hidden.length} hidden menu segment${hidden.length === 1 ? '' : 's'}`;
+  hiddenMenuList.classList.toggle('hidden', !hiddenMenuListOpen);
+
+  hiddenMenuList.innerHTML = '';
+  hidden.forEach(({ seg, i }) => {
+    const row = document.createElement('div');
+    row.className = 'hidden-menu-row';
+    row.innerHTML = `
+      <span>${fmtTime(seg.start)} &ndash; ${fmtTime(seg.end)} (${fmtTime(seg.end - seg.start)})</span>
+      <button class="btn-ghost btn-sm">Unhide</button>
+    `;
+    row.querySelector('button').addEventListener('click', () => unhideMenuSegment(i));
+    hiddenMenuList.appendChild(row);
+  });
+}
+
+hiddenMenuToggle.addEventListener('click', () => {
+  hiddenMenuListOpen = !hiddenMenuListOpen;
+  renderHiddenMenuList();
+});
+
+async function unhideMenuSegment(index) {
+  const seg = currentSegments[index];
+  if (!seg) return;
+  const action = seg.source === 'manual-menu' ? 'remove' : 'toggle';
+  currentSegments = await window.api.setMenu(currentClip.path, action, { index });
+  renderTimeline();
+}
+
+// ---------- Custom range selection (drag on the timeline) ----------
+// Lets you clip any arbitrary start/end, not just AI-detected segments —
+// dragging on the timeline bar draws a selection, whose edges can then be
+// dragged independently to fine-tune, and exports through the same
+// window.api.exportClip IPC call the per-segment "Export" button uses.
+let selection = null; // { start, end } in seconds, or null
+
+function timeFromClientX(clientX) {
+  const rect = timelineEl.getBoundingClientRect();
+  const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  return frac * (video.duration || currentClip?.duration || 1);
+}
+
+function renderSelection() {
+  if (!selection) {
+    selectionOverlay.classList.add('hidden');
+    selectionCard.classList.add('hidden');
+    return;
+  }
+  const duration = video.duration || currentClip?.duration || 1;
+  const leftPct = (selection.start / duration) * 100;
+  const widthPct = ((selection.end - selection.start) / duration) * 100;
+  selectionOverlay.style.left = `${leftPct}%`;
+  selectionOverlay.style.width = `${widthPct}%`;
+  selectionOverlay.classList.remove('hidden');
+
+  selectionCard.classList.remove('hidden');
+  selectionTimeEl.textContent = `${fmtTime(selection.start)} → ${fmtTime(selection.end)} · ${fmtTime(selection.end - selection.start)} long`;
+}
+
+function setSelection(start, end) {
+  const duration = video.duration || currentClip?.duration || 1;
+  const s = Math.max(0, Math.min(start, end));
+  const e = Math.min(duration, Math.max(start, end));
+  if (e - s < 0.1) { selection = null; } else { selection = { start: s, end: e }; }
+  renderSelection();
+}
+
+function clearSelection() { selection = null; renderSelection(); }
+
+timelineEl.addEventListener('mousedown', (e) => {
+  if (e.target.closest('.selection-handle')) return;
+  const startX = e.clientX;
+  const anchorTime = timeFromClientX(startX);
+  let dragging = false;
+
+  const onMove = (ev) => {
+    if (!dragging && Math.abs(ev.clientX - startX) < 4) return;
+    dragging = true;
+    setSelection(anchorTime, timeFromClientX(ev.clientX));
+  };
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+});
+
+function startHandleDrag(which) {
+  return (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const onMove = (ev) => {
+      if (!selection) return;
+      const newTime = timeFromClientX(ev.clientX);
+      if (which === 'start') setSelection(newTime, selection.end);
+      else setSelection(selection.start, newTime);
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  };
+}
+selectionHandleStart.addEventListener('mousedown', startHandleDrag('start'));
+selectionHandleEnd.addEventListener('mousedown', startHandleDrag('end'));
+
+clearSelectionBtn.addEventListener('click', clearSelection);
+
+exportSelectionBtn.addEventListener('click', async () => {
+  if (!selection) return;
+  exportSelectionBtn.disabled = true;
+  const originalHtml = exportSelectionBtn.innerHTML;
+  exportSelectionBtn.innerHTML = '<div class="spinner"></div> Exporting';
+  try {
+    const label = selectionLabelInput.value || 'clip';
+    const outPath = await window.api.exportClip(currentClip.path, selection.start, selection.end, label);
+    toast(`Exported "${label}"`, 'success');
+    window.api.revealExport(outPath);
+  } catch (err) {
+    toast(`Export failed: ${err.message}`, 'error');
+  } finally {
+    exportSelectionBtn.innerHTML = originalHtml;
+    exportSelectionBtn.disabled = false;
+  }
+});
+
+const markMenuBtn = document.getElementById('markMenuBtn');
+markMenuBtn.addEventListener('click', async () => {
+  if (!selection) return;
+  markMenuBtn.disabled = true;
+  try {
+    currentSegments = await window.api.setMenu(currentClip.path, 'add', { start: selection.start, end: selection.end });
+    clearSelection();
+    renderTimeline();
+  } catch (err) {
+    toast(`Couldn't mark: ${err.message}`, 'error');
+  } finally {
+    markMenuBtn.disabled = false;
+  }
+});
+
 video.addEventListener('loadedmetadata', () => {
   renderTimeline();
+  renderSelection();
   if (pendingSeek != null) {
     video.currentTime = pendingSeek;
     const idx = currentSegments.findIndex((s) => s.start <= pendingSeek && pendingSeek < s.end);
@@ -328,9 +571,14 @@ video.addEventListener('loadedmetadata', () => {
   }
 });
 video.addEventListener('timeupdate', () => {
+  // Hidden (menu) ranges are skipped on the fly — the source file is never
+  // touched, this just jumps the playhead past them as they're reached.
+  const menuHit = currentSegments.find((s) => s.isMenu && video.currentTime >= s.start && video.currentTime < s.end);
+  if (menuHit) { video.currentTime = menuHit.end; return; }
+
   const duration = video.duration || currentClip?.duration || 1;
   if (playheadEl) playheadEl.style.left = `${(video.currentTime / duration) * 100}%`;
-  const idx = currentSegments.findIndex((s) => video.currentTime >= s.start && video.currentTime < s.end);
+  const idx = currentSegments.findIndex((s) => !s.isMenu && video.currentTime >= s.start && video.currentTime < s.end);
   if (idx >= 0) highlightSegment(idx);
 });
 
@@ -357,6 +605,7 @@ analyzeBtn.addEventListener('click', async () => {
   try {
     currentSegments = await window.api.analyzeClip(currentClip.path);
     renderTimeline();
+    if (autoHideMenusCheckbox.checked) autoHideMatchingMenus();
     analyzeBtnText.textContent = 'Re-analyze Clip';
     if (analysisCancelled) {
       toast(`Stopped — kept ${currentSegments.length} labeled segments`, 'error');
@@ -410,7 +659,7 @@ const settingsModal = document.getElementById('settingsModal');
 document.getElementById('settingsBtn').addEventListener('click', async () => {
   const settings = await window.api.getSettings();
   document.getElementById('apiKeyInput').value = settings.openrouterApiKey || '';
-  document.getElementById('modelInput').value = settings.model || 'google/gemini-2.5-flash';
+  document.getElementById('modelInput').value = settings.model || 'google/gemini-3.5-flash-lite';
   settingsModal.classList.remove('hidden');
 });
 document.getElementById('closeSettingsBtn').addEventListener('click', () => settingsModal.classList.add('hidden'));

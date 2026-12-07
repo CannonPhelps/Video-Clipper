@@ -10,7 +10,7 @@ const os = require('os');
 const https = require('https');
 const { spawn } = require('child_process');
 
-const REPO = 'cannonball361/video-clipper'; // owner/repo — edit if the repo is renamed/moved
+const REPO = 'CannonPhelps/Video-Clipper'; // owner/repo — edit if the repo is renamed/moved
 const CURRENT_VERSION = require('../../package.json').version;
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // hourly
 

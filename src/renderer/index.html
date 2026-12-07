@@ -80,6 +80,10 @@
           Dashboard
         </button>
         <h2 id="playerTitle"></h2>
+        <label class="auto-hide-toggle">
+          <input type="checkbox" id="autoHideMenusCheckbox" />
+          <span>Auto-hide menus</span>
+        </label>
       </div>
 
       <div class="player-layout">
@@ -87,8 +91,36 @@
           <div class="video-wrap">
             <video id="video" controls></video>
           </div>
-          <div id="timeline"></div>
+          <div id="selectionHint" class="selection-hint">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true"><path d="M8 5v14M16 5v14M5 9l-2 3 2 3M19 9l2 3-2 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Drag on the timeline below to select a custom range to clip.</span>
+          </div>
+          <div id="timelineWrap">
+            <div id="timeline"></div>
+            <div id="selectionOverlay" class="selection-overlay hidden">
+              <div id="selectionHandleStart" class="selection-handle" data-handle="start"></div>
+              <div id="selectionHandleEnd" class="selection-handle" data-handle="end"></div>
+            </div>
+          </div>
           <div id="timelineRuler"></div>
+
+          <div id="selectionCard" class="selection-card hidden">
+            <div id="selectionTime" class="selection-time"></div>
+            <div class="selection-actions">
+              <input id="selectionLabelInput" placeholder="Clip name" />
+              <button id="exportSelectionBtn" class="btn-primary btn-sm">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Export selection
+              </button>
+              <button id="markMenuBtn" class="btn-ghost btn-sm">Mark as menu (hide)</button>
+              <button id="clearSelectionBtn" class="btn-ghost btn-sm">Clear</button>
+            </div>
+          </div>
+
+          <div id="hiddenMenuPanel" class="hidden-menu-panel hidden">
+            <div id="hiddenMenuToggle" class="hidden-menu-toggle"></div>
+            <div id="hiddenMenuList" class="hidden-menu-list hidden"></div>
+          </div>
 
           <div id="progressBar" class="hidden">
             <div class="progress-row">
@@ -123,7 +155,7 @@
         <label>OpenRouter API Key</label>
         <input id="apiKeyInput" type="password" placeholder="sk-or-..." />
         <label>Model</label>
-        <input id="modelInput" type="text" value="google/gemini-2.5-flash" />
+        <input id="modelInput" type="text" value="google/gemini-3.5-flash-lite" />
         <p class="hint">Get a key at openrouter.ai. Labeling costs a small fraction of a cent per segment with Gemini 2.5 Flash. Labels and descriptions are generated in both English and Portuguese.</p>
         <hr />
         <label>Existing Clips</label>
