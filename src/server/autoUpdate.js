@@ -13,6 +13,8 @@ const { spawn } = require('child_process');
 const REPO = 'CannonPhelps/Video-Clipper'; // owner/repo — edit if the repo is renamed/moved
 const CURRENT_VERSION = require('../../package.json').version;
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // hourly
+// Must match the Scheduled Task name installer.js registers for server.exe.
+const TASK_NAME = 'VideoClipper-Server';
 
 function httpsGetJson(url) {
   return new Promise((resolve, reject) => {
@@ -70,17 +72,20 @@ function isNewer(latest, current) {
   return false;
 }
 
-async function checkForUpdate() {
-  if (!process.pkg) return; // only the packaged exe updates itself; dev runs via `npm run server`
+async function checkForUpdate(force = false) {
+  if (!process.pkg) return { updated: false, reason: 'not-packaged' }; // only the packaged exe updates itself; dev runs via `npm run server`
   try {
     const release = await httpsGetJson(`https://api.github.com/repos/${REPO}/releases/latest`);
     const latestVersion = release.tag_name;
-    if (!latestVersion || !isNewer(latestVersion, CURRENT_VERSION)) return;
+    if (!latestVersion) return { updated: false, reason: 'no-release' };
+    if (!force && !isNewer(latestVersion, CURRENT_VERSION)) {
+      return { updated: false, reason: 'up-to-date', latestVersion, currentVersion: CURRENT_VERSION };
+    }
 
     const asset = (release.assets || []).find((a) => a.name === 'server.exe');
     if (!asset) {
       console.log(`[autoUpdate] release ${latestVersion} has no server.exe asset, skipping`);
-      return;
+      return { updated: false, reason: 'no-asset', latestVersion };
     }
 
     console.log(`[autoUpdate] updating ${CURRENT_VERSION} -> ${latestVersion}`);
@@ -88,12 +93,19 @@ async function checkForUpdate() {
     const newExePath = exePath + '.new';
     await downloadFile(asset.browser_download_url, newExePath);
 
+    // Explicitly stop + restart the Scheduled Task (rather than just
+    // exiting and relying on its RestartOnFailure trigger) so the swap is
+    // deterministic: /end guarantees the exe is unlocked before the move,
+    // and /run relaunches it the same way Task Scheduler always does
+    // (through the hidden-launcher.vbs wrapper installer.js set up), instead
+    // of a raw `start` here duplicating that launch path.
     const helperPath = path.join(os.tmpdir(), 'video-clipper-update.bat');
     const helperScript = [
       '@echo off',
+      `schtasks /end /tn "${TASK_NAME}" >nul 2>&1`,
       'timeout /t 2 /nobreak >nul',
       `move /y "${newExePath}" "${exePath}"`,
-      `start "" "${exePath}"`,
+      `schtasks /run /tn "${TASK_NAME}"`,
       'del "%~f0"',
       '',
     ].join('\r\n');
@@ -107,8 +119,10 @@ async function checkForUpdate() {
 
     console.log('[autoUpdate] handing off to updater, exiting');
     process.exit(0);
+    return { updated: true, latestVersion }; // unreachable, but documents intent
   } catch (err) {
     console.log(`[autoUpdate] check failed: ${err.message}`);
+    return { updated: false, reason: 'error', error: err.message };
   }
 }
 

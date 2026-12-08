@@ -27,7 +27,7 @@ const { mergeSimilarSegments } = require('../main/mergeSegments');
 const ffmpegLib = require('../main/ffmpeg');
 const { matchBeatsToSegments } = require('../main/openrouter');
 const { buildFcpxml } = require('../main/fcpxml');
-const { startAutoUpdateChecks } = require('./autoUpdate');
+const { startAutoUpdateChecks, checkForUpdate } = require('./autoUpdate');
 const { getCachedPath, getCachedPathIfReady } = require('./footageCache');
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.avi', '.ts', '.flv', '.webm']);
@@ -93,6 +93,12 @@ app.get('/', noCache, (req, res) => res.sendFile(path.join(publicDir, 'index.htm
 
 const api = express.Router();
 api.use(express.json());
+
+// Remote force-update: curl -X POST https://<host>/api/update/force -H "x-api-key: <scriptApiKey>"
+api.post('/update/force', requireScriptApiKey, async (req, res) => {
+  const result = await checkForUpdate(true);
+  res.json(result);
+});
 
 api.get('/me', requireFbAuth, (req, res) => {
   res.json({ username: req.fbUsername, admin: req.fbIsAdmin, canUpload: canUpload(req) });
