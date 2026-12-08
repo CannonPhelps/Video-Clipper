@@ -53,7 +53,10 @@ if (!config.scriptApiKey) {
 }
 
 module.exports = {
-  get: (key) => config[key],
+  // SCRIPT_API_KEY env var overrides the stored/auto-generated scriptApiKey —
+  // lets you set a known key via the Scheduled Task's environment instead of
+  // having to go read the random one out of server-config.json.
+  get: (key) => (key === 'scriptApiKey' && process.env.SCRIPT_API_KEY) || config[key],
   set: (key, value) => {
     config[key] = value;
     save(config);

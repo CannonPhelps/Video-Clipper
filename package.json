@@ -10,7 +10,8 @@
     "build:installer-exe": "pkg installer/installer.js --config installer/installer.pkg.json --targets node22-win-x64 --output installer/dist/VideoClipperSetup.exe",
     "build:uninstaller-exe": "pkg installer/uninstaller.js --targets node22-win-x64 --output installer/dist/VideoClipperUninstall.exe",
     "build:all": "npm run build:server-exe && cp installer/dist/server.exe installer/assets/server.exe && npm run build:installer-exe && npm run build:uninstaller-exe",
-    "build:electron": "electron-builder --win nsis"
+    "build:electron": "electron-builder --win nsis",
+    "force-update": "node scripts/force-update.js"
   },
   "pkg": {
     "assets": [

@@ -55,7 +55,16 @@ def call_timeline_auto(transcript, project_name):
         url,
         data=body,
         method="POST",
-        headers={"Content-Type": "application/json", "x-api-key": API_KEY},
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": API_KEY,
+            # Cloudflare's bot protection (behind which this server sits, e.g.
+            # filetransfer.savcrew.com) blocks urllib's default
+            # "Python-urllib/3.x" User-Agent as a non-browser signature
+            # (error 1010) — a browser-shaped one gets past it.
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
